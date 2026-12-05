@@ -111,6 +111,10 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     private NfcAdapter nfcAdapter;
     Tag currentTag = null;
     int SelectedSize, SelectedBrand, SmSpoolID;
+    // Spool serial handling: every new spool gets its own serial, written on both of its tags.
+    String pendingSerial = null;   // serial the next write will use
+    int pendingWritesLeft = 0;     // how many more tags may get pendingSerial
+    static final int TAGS_PER_SPOOL = 2;
     String MaterialName, MaterialID, MaterialWeight, MaterialColor, PrinterType, MaterialVendor, SelectedPrinter;
     Dialog pickerDialog, customDialog, saveDialog, updateDialog, editDialog, addDialog, tagDialog, printerDialog, settingsDialog, spoolDialog;
     AlertDialog inputDialog;
@@ -988,6 +992,11 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             mainHandler.post(() -> {
                 try {
                     main.writebutton.setOnClickListener(view -> onWritePressed());
+                    main.writebutton.setOnLongClickListener(view -> {
+                        startNewSpool();
+                        showToast(getString(R.string.next_write_new_spool), Toast.LENGTH_SHORT);
+                        return true;
+                    });
                     badapter = new ArrayAdapter<>(context, R.layout.spinner_item, getMaterialBrands(matDb));
                     main.brand.setAdapter(badapter);
                     if (SelectedBrand < main.brand.getCount()) {
@@ -1102,6 +1111,10 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     }
 
     void WriteTag(String tagData) {
+        WriteTag(tagData, null);
+    }
+
+    void WriteTag(String tagData, Runnable onSuccess) {
         if (currentTag != null && !isClassicTag) {
             showToast(R.string.need_classic_tag, Toast.LENGTH_LONG);
             return;
@@ -1144,7 +1157,11 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                             mainHandler.post(() -> main.tagid.setText(String.format("\uD83D\uDD10 %s", bytesToHex(currentTag.getId()))));
                         }
                         playBeep();
-                        showToast(R.string.data_written_to_tag, Toast.LENGTH_SHORT);
+                        if (onSuccess != null) {
+                            onSuccess.run();
+                        } else {
+                            showToast(R.string.data_written_to_tag, Toast.LENGTH_SHORT);
+                        }
                         setStatus(getString(R.string.status_written, summary));
 
                     } catch (Exception e) {
@@ -1256,7 +1273,15 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                                 main.tagstatus.setText(getString(R.string.status_cfs_read,
                                         Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1] + " " + MaterialName,
                                         MaterialColor, GetMaterialWeight(Length)));
-                                showToast(R.string.data_read_from_tag, Toast.LENGTH_SHORT);
+                                String readSerial = tagData.substring(28, 34);
+                                if (isUniqueSerial(readSerial)) {
+                                    // Reading a tag then writing another one = second tag for the SAME spool.
+                                    pendingSerial = readSerial;
+                                    pendingWritesLeft = 1;
+                                    showToast(getString(R.string.tag_read_copy_serial, readSerial), Toast.LENGTH_LONG);
+                                } else {
+                                    showToast(R.string.data_read_from_tag, Toast.LENGTH_SHORT);
+                                }
                             } else {
                                 showToast(R.string.unknown_or_empty_tag, Toast.LENGTH_SHORT);
                             }
@@ -1272,19 +1297,37 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     }
 
     void WriteSpoolData(String MaterialID, String Color, String Length) {
-        //SecureRandom random = new SecureRandom();
         String filamentId = "1" + MaterialID; //material_database.json
         String vendorId = "0276"; //0276 creality
         String color = "0" + Color;
-        String serialNum = "000001"; //format(Locale.getDefault(), "%06d", random.nextInt(900000));
-        if (GetSetting(context, "enablesm", false))
-        {
-            serialNum = String.format(Locale.getDefault(), "%06d", SmSpoolID);
+        if (pendingSerial == null || pendingWritesLeft <= 0) {
+            startNewSpool(); // a fresh write without reading a tag first = a brand new spool
         }
+        final String serialNum = pendingSerial;
+        final int tagNumber = TAGS_PER_SPOOL - pendingWritesLeft + 1;
         String reserve = "00000000000000";
         String batch = "A2";
         lastWriteSummary = MaterialVendor + " " + MaterialName + "  #" + Color + "  " + GetMaterialWeight(Length);
-        WriteTag("AB124" + vendorId + batch + filamentId + color + Length + serialNum + reserve + PrinterType);
+        WriteTag("AB124" + vendorId + batch + filamentId + color + Length + serialNum + reserve + PrinterType, () -> {
+            pendingWritesLeft--;
+            if (pendingWritesLeft > 0) {
+                showToast(getString(R.string.spool_tag_written_more, serialNum, tagNumber, TAGS_PER_SPOOL), Toast.LENGTH_LONG);
+            } else {
+                showToast(getString(R.string.spool_tag_written_done, serialNum), Toast.LENGTH_LONG);
+            }
+        });
+    }
+
+    /** Pick a fresh random serial for a new spool. Its next TAGS_PER_SPOOL writes share it. */
+    void startNewSpool() {
+        SecureRandom random = new SecureRandom();
+        pendingSerial = String.format(Locale.US, "%06d", 100000 + random.nextInt(900000));
+        pendingWritesLeft = TAGS_PER_SPOOL;
+    }
+
+    /** 000000 / 000001 are the old shared defaults, so they don't identify one spool. */
+    static boolean isUniqueSerial(String serial) {
+        return serial != null && serial.matches("\\d{6}") && !serial.equals("000000") && !serial.equals("000001");
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -3139,6 +3182,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                                     try {
                                         JSONObject jObj = new JSONObject(ret);
                                         SmSpoolID = jObj.getInt("id");
+                                        pendingSerial = String.format(Locale.US, "%06d", SmSpoolID);
+                                        pendingWritesLeft = TAGS_PER_SPOOL;
                                     } catch (Exception ignored) {
                                         SmSpoolID = 0;
                                     }

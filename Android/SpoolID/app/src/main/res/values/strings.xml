@@ -254,4 +254,8 @@
     <string name="all_printers_added">All available printers are already added</string>
     <string name="pick_at_least_one">Tick at least one printer</string>
     <string name="done">Done</string>
+    <string name="next_write_new_spool">Next tag you write starts a NEW spool</string>
+    <string name="tag_read_copy_serial">Tag read (spool #%1$s). Write now to make a second tag for this same spool.</string>
+    <string name="spool_tag_written_more">Spool #%1$s: tag %2$d of %3$d written. Tap the next tag and press Write.</string>
+    <string name="spool_tag_written_done">Spool #%1$s: all tags written. The next write starts a new spool.</string>
 </resources>
