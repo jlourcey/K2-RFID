@@ -157,6 +157,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         super.onCreate(savedInstanceState);
         context = this;
         activity = this;
+        if (showLastCrash()) return;
         setThemeMode(GetSetting(context, "enabledm", false));
 
         main = ActivityMainBinding.inflate(getLayoutInflater());
@@ -325,9 +326,37 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
 
     }
 
+    /** If the app crashed last time, show the error with a Copy button instead of starting normally. */
+    boolean showLastCrash() {
+        final String report = SpoolIDApp.takeCrashReport(this);
+        if (report == null) return false;
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(report);
+        tv.setTextIsSelectable(true);
+        tv.setTextSize(11);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        tv.setPadding(pad, pad, pad, pad);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("SpoolID crashed last time")
+                .setView(sv)
+                .setCancelable(false)
+                .setPositiveButton("Copy error", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("SpoolID crash", report));
+                    Toast.makeText(this, "Copied. Paste it in your message to Claude.", Toast.LENGTH_LONG).show();
+                    recreate();
+                })
+                .setNegativeButton("Close", (d, w) -> recreate())
+                .show();
+        return true;
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (main == null) return; // showing a crash report, app not set up
         try {
             nfcAdapter = NfcAdapter.getDefaultAdapter(context);
             if (nfcAdapter != null && nfcAdapter.isEnabled()) {
