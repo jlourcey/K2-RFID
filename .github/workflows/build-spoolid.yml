@@ -29,3 +29,37 @@ jobs:
         with:
           name: SpoolID-debug-apk
           path: Android/SpoolID/app/build/outputs/apk/debug/*.apk
+
+  launch-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SpoolID-debug-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and launch on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r apk/app-debug.apk
+            adb logcat -c
+            adb shell monkey -p dngsoftware.spoolid -c android.intent.category.LAUNCHER 1
+            sleep 25
+            adb logcat -d -b crash > crash.txt || true
+            echo "===== CRASH BUFFER =====" ; cat crash.txt
+            adb shell pidof dngsoftware.spoolid && echo "APP STILL RUNNING" || (echo "APP NOT RUNNING" && exit 1)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-logs
+          path: crash.txt
