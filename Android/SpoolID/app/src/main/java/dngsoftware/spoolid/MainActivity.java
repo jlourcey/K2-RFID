@@ -506,7 +506,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                     }
                     setStatus(getString(encrypted ? R.string.status_cfs_programmed : R.string.status_cfs_blank) + note);
                     if (GetSetting(context, "autoread", false)) {
-                        ReadSpoolData();
+                        ReadSpoolData(false); // auto-read: show the data, but a Write still starts a new spool
                     }
                 } else if (ndef) {
                     // ---- OpenSpool (NTAG215/216 with NDEF) ----
@@ -569,7 +569,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             return;
         }
         if (isClassicTag) {
-            ReadSpoolData();
+            ReadSpoolData(true);  // Read button: next Write copies this spool's number
         } else {
             executorService.execute(this::ReadOpenSpool);
         }
@@ -1277,7 +1277,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         }
     }
 
-    void ReadSpoolData() {
+    void ReadSpoolData(boolean copySerial) {
         executorService.execute(() -> {
             String tagData = ReadTag();
             if (tagData != null && tagData.length() >= 40) {
@@ -1303,7 +1303,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                                         Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1] + " " + MaterialName,
                                         MaterialColor, GetMaterialWeight(Length)));
                                 String readSerial = tagData.substring(28, 34);
-                                if (isUniqueSerial(readSerial)) {
+                                if (copySerial && isUniqueSerial(readSerial)) {
                                     // Reading a tag then writing another one = second tag for the SAME spool.
                                     pendingSerial = readSerial;
                                     pendingWritesLeft = 1;
