@@ -60,6 +60,7 @@ jobs:
             sleep 10
             adb logcat -d -b crash > crash.txt || true
             echo "===== CRASH BUFFER =====" ; cat crash.txt
+            if [ -s crash.txt ]; then echo "APP CRASHED"; exit 1; fi
             adb shell pidof dngsoftware.spoolid.fork && echo "APP STILL RUNNING" || (echo "APP NOT RUNNING" && exit 1)
       - uses: actions/upload-artifact@v4
         if: always()
