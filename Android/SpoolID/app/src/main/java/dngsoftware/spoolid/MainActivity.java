@@ -817,6 +817,19 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     // Printer setup: tick several printers at once (used on first launch and from the menu)
     // ---------------------------------------------------------------------------------------
 
+    /** True once this screen is closing or already gone, so it must not show or touch dialogs. */
+    boolean isGone() {
+        return isFinishing() || isDestroyed();
+    }
+
+    /** Closes a dialog without crashing if Android already removed its window. */
+    static void safeDismiss(Dialog d) {
+        try {
+            if (d != null && d.isShowing()) d.dismiss();
+        } catch (Exception ignored) {
+        }
+    }
+
     void styleDialog(AlertDialog alert) {
         if (alert.getWindow() != null) {
             alert.getWindow().setBackgroundDrawableResource(R.color.background_alt);
@@ -850,7 +863,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             }
             Collections.sort(names, String::compareToIgnoreCase);
             mainHandler.post(() -> {
-                loading.dismiss();
+                safeDismiss(loading);
+                if (isGone()) return; // this screen was replaced (e.g. dark mode switch) while loading
                 showPrinterChoices(names, firstRun);
             });
         });
@@ -946,7 +960,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                 }
             }
             mainHandler.post(() -> {
-                progress.dismiss();
+                safeDismiss(progress);
+                if (isGone()) return;
                 // Adding a printer opens its database, which closes the one the main screen uses
                 // (filamentDB keeps one open at a time), so reopen the current printer's list.
                 if (PrinterType != null && !PrinterType.isEmpty()) {

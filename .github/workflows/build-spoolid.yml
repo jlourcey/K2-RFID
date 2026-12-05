@@ -52,9 +52,12 @@ jobs:
           disable-animations: true
           script: |
             adb install -r apk/app-debug.apk
+            adb shell cmd uimode night yes
             adb logcat -c
             adb shell monkey -p dngsoftware.spoolid.fork -c android.intent.category.LAUNCHER 1
             sleep 25
+            adb shell monkey -p dngsoftware.spoolid.fork -c android.intent.category.LAUNCHER 1
+            sleep 10
             adb logcat -d -b crash > crash.txt || true
             echo "===== CRASH BUFFER =====" ; cat crash.txt
             adb shell pidof dngsoftware.spoolid.fork && echo "APP STILL RUNNING" || (echo "APP NOT RUNNING" && exit 1)
