@@ -116,6 +116,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     int pendingWritesLeft = 0;     // how many more tags may get pendingSerial
     static final int TAGS_PER_SPOOL = 2;
     String readSpoolSerial = null;  // spool number of the tag last read, for "Spool empty"
+    String readSpoolTag = null;     // full text of the tag last read (identifies old tags with shared serials)
     String MaterialName, MaterialID, MaterialWeight, MaterialColor, PrinterType, MaterialVendor, SelectedPrinter;
     Dialog pickerDialog, customDialog, saveDialog, updateDialog, editDialog, addDialog, tagDialog, printerDialog, settingsDialog, spoolDialog;
     AlertDialog inputDialog;
@@ -507,6 +508,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                         note = "\n" + getString(R.string.status_switched_cfs);
                     }
                     readSpoolSerial = null;
+                    readSpoolTag = null;
                     main.btnretire.setVisibility(View.GONE);
                     setStatus(getString(encrypted ? R.string.status_cfs_programmed : R.string.status_cfs_blank) + note);
                     if (GetSetting(context, "autoread", false)) {
@@ -1312,11 +1314,11 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                                         Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1] + " " + MaterialName,
                                         MaterialColor, GetMaterialWeight(Length)));
                                 String readSerial = tagData.substring(28, 34);
-                                if (isUniqueSerial(readSerial)) {
-                                    readSpoolSerial = readSerial;
-                                    main.btnretire.setText(getString(R.string.spool_empty_button, readSerial));
-                                    main.btnretire.setVisibility(View.VISIBLE);
-                                }
+                                // Any Creality tag can be retired: the tracker matches by serial or by the full tag text.
+                                readSpoolSerial = readSerial;
+                                readSpoolTag = tagData.substring(0, 40);
+                                main.btnretire.setText(getString(R.string.spool_empty_button, readSerial));
+                                main.btnretire.setVisibility(View.VISIBLE);
                                 if (copySerial && isUniqueSerial(readSerial)) {
                                     // Reading a tag then writing another one = second tag for the SAME spool.
                                     pendingSerial = readSerial;
@@ -1364,6 +1366,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     /** "Spool empty": mark the spool archived in the tracker, then wipe the tag so it can be reused. */
     void retireSpool() {
         final String serial = readSpoolSerial;
+        final String tagText = readSpoolTag;
         if (serial == null || currentTag == null) {
             showToast(R.string.no_tag_found, Toast.LENGTH_SHORT);
             return;
@@ -1377,13 +1380,17 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                     if (GetSetting(context, "enablesm", false) && !host.isEmpty()) {
                         try {
                             String url = "http://" + host + ":" + GetSetting(context, "smport", 7912) + "/api/retire";
-                            archived = performSmRequest(context, url, "POST", "{\"serial\":\"" + serial + "\"}") != null;
+                            JSONObject body = new JSONObject();
+                            body.put("serial", serial);
+                            body.put("tag", tagText);
+                            archived = performSmRequest(context, url, "POST", body.toString()) != null;
                         } catch (Exception ignored) {
                         }
                     }
                     final boolean ok = archived;
                     mainHandler.post(() -> eraseCurrentTag(() -> {
                         readSpoolSerial = null;
+                        readSpoolTag = null;
                         mainHandler.post(() -> main.btnretire.setVisibility(View.GONE));
                         showToast(getString(ok ? R.string.retire_done : R.string.retire_done_no_tracker, serial), Toast.LENGTH_LONG);
                     }));
