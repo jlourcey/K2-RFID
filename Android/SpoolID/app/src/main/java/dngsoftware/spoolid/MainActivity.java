@@ -115,6 +115,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     String pendingSerial = null;   // serial the next write will use
     int pendingWritesLeft = 0;     // how many more tags may get pendingSerial
     static final int TAGS_PER_SPOOL = 2;
+    String readSpoolSerial = null;  // spool number of the tag last read, for "Spool empty"
     String MaterialName, MaterialID, MaterialWeight, MaterialColor, PrinterType, MaterialVendor, SelectedPrinter;
     Dialog pickerDialog, customDialog, saveDialog, updateDialog, editDialog, addDialog, tagDialog, printerDialog, settingsDialog, spoolDialog;
     AlertDialog inputDialog;
@@ -237,6 +238,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         main.colorview.setOnClickListener(view -> openColorLibrary());
         executorService.execute(() -> FilamentColors.get(context));   // pre-load the colour library
         main.readbutton.setOnClickListener(view -> onReadPressed());
+        main.btnretire.setOnClickListener(view -> retireSpool());
 
         // Format toggle (Creality CFS / OpenSpool). The choice is remembered between launches.
         main.formatgroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
@@ -504,6 +506,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                         applyFormat(FORMAT_CFS);
                         note = "\n" + getString(R.string.status_switched_cfs);
                     }
+                    readSpoolSerial = null;
+                    main.btnretire.setVisibility(View.GONE);
                     setStatus(getString(encrypted ? R.string.status_cfs_programmed : R.string.status_cfs_blank) + note);
                     if (GetSetting(context, "autoread", false)) {
                         ReadSpoolData(false); // auto-read: show the data, but a Write still starts a new spool
@@ -1206,6 +1210,52 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         }
     }
 
+    /** Wipes the Creality data from the tag that is currently held to the phone. */
+    void eraseCurrentTag(Runnable onDone) {
+        executorService.execute(() -> {
+            MifareClassic mfc = MifareClassic.get(currentTag);
+            if (mfc != null && mfc.getType() == MifareClassic.TYPE_CLASSIC) {
+                try {
+                    mfc.connect();
+                    byte[] currentAuthKey = encrypted ? encKey : MifareClassic.KEY_DEFAULT;
+                    byte[] zeroData = new byte[16];
+                    Arrays.fill(zeroData, (byte) 0);
+                    if (mfc.authenticateSectorWithKeyA(1, currentAuthKey)) {
+                        mfc.writeBlock(4, zeroData);
+                        mfc.writeBlock(5, zeroData);
+                        mfc.writeBlock(6, zeroData);
+                        if (encrypted) {
+                            byte[] trailer1 = mfc.readBlock(7);
+                            System.arraycopy(MifareClassic.KEY_DEFAULT, 0, trailer1, 0, 6);
+                            System.arraycopy(MifareClassic.KEY_DEFAULT, 0, trailer1, 10, 6);
+                            mfc.writeBlock(7, trailer1);
+                        }
+                    }
+                    if (mfc.authenticateSectorWithKeyA(2, MifareClassic.KEY_DEFAULT)) {
+                        mfc.writeBlock(8, zeroData);
+                        mfc.writeBlock(9, zeroData);
+                        mfc.writeBlock(10, zeroData);
+                    }
+                    if (encrypted) {
+                        encrypted = false;
+                        mainHandler.post(() -> main.tagid.setText(bytesToHex(currentTag.getId())));
+                    }
+                    playBeep();
+                    if (onDone != null) onDone.run(); else showToast(R.string.tag_formatted, Toast.LENGTH_SHORT);
+                } catch (Exception e) {
+                    showToast(R.string.error_formatting_tag, Toast.LENGTH_SHORT);
+                } finally {
+                    try {
+                        mfc.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            } else {
+                showToast(R.string.invalid_tag_type, Toast.LENGTH_SHORT);
+            }
+        });
+    }
+
     void FormatTag() {
         if (currentTag != null && !isClassicTag) {
             showToast(R.string.classic_only_feature, Toast.LENGTH_LONG);
@@ -1220,48 +1270,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             builder.setTitle(titleText);
             builder.setMessage(messageText);
             builder.setPositiveButton(R.string.format, (dialog, which) -> {
-                executorService.execute(() -> {
-                    MifareClassic mfc = MifareClassic.get(currentTag);
-                    if (mfc != null && mfc.getType() == MifareClassic.TYPE_CLASSIC) {
-                        try {
-                            mfc.connect();
-                            byte[] currentAuthKey = encrypted ? encKey : MifareClassic.KEY_DEFAULT;
-                            byte[] zeroData = new byte[16];
-                            Arrays.fill(zeroData, (byte) 0);
-                            if (mfc.authenticateSectorWithKeyA(1, currentAuthKey)) {
-                                mfc.writeBlock(4, zeroData);
-                                mfc.writeBlock(5, zeroData);
-                                mfc.writeBlock(6, zeroData);
-                                if (encrypted) {
-                                    byte[] trailer1 = mfc.readBlock(7);
-                                    System.arraycopy(MifareClassic.KEY_DEFAULT, 0, trailer1, 0, 6);
-                                    System.arraycopy(MifareClassic.KEY_DEFAULT, 0, trailer1, 10, 6);
-                                    mfc.writeBlock(7, trailer1);
-                                }
-                            }
-                            if (mfc.authenticateSectorWithKeyA(2, MifareClassic.KEY_DEFAULT)) {
-                                mfc.writeBlock(8, zeroData);
-                                mfc.writeBlock(9, zeroData);
-                                mfc.writeBlock(10, zeroData);
-                            }
-                            if (encrypted) {
-                                encrypted = false;
-                                mainHandler.post(() -> main.tagid.setText(bytesToHex(currentTag.getId())));
-                            }
-                            playBeep();
-                            showToast(R.string.tag_formatted, Toast.LENGTH_SHORT);
-                        } catch (Exception e) {
-                            showToast(R.string.error_formatting_tag, Toast.LENGTH_SHORT);
-                        } finally {
-                            try {
-                                mfc.close();
-                            } catch (Exception ignored) {
-                            }
-                        }
-                    } else {
-                        showToast(R.string.invalid_tag_type, Toast.LENGTH_SHORT);
-                    }
-                });
+                eraseCurrentTag(null);
                 dialog.dismiss();
             });
             builder.setNegativeButton(R.string.cancel, (dialog, which) -> dialog.dismiss());
@@ -1303,6 +1312,11 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                                         Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1] + " " + MaterialName,
                                         MaterialColor, GetMaterialWeight(Length)));
                                 String readSerial = tagData.substring(28, 34);
+                                if (isUniqueSerial(readSerial)) {
+                                    readSpoolSerial = readSerial;
+                                    main.btnretire.setText(getString(R.string.spool_empty_button, readSerial));
+                                    main.btnretire.setVisibility(View.VISIBLE);
+                                }
                                 if (copySerial && isUniqueSerial(readSerial)) {
                                     // Reading a tag then writing another one = second tag for the SAME spool.
                                     pendingSerial = readSerial;
@@ -1345,6 +1359,39 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                 showToast(getString(R.string.spool_tag_written_done, serialNum), Toast.LENGTH_LONG);
             }
         });
+    }
+
+    /** "Spool empty": mark the spool archived in the tracker, then wipe the tag so it can be reused. */
+    void retireSpool() {
+        final String serial = readSpoolSerial;
+        if (serial == null || currentTag == null) {
+            showToast(R.string.no_tag_found, Toast.LENGTH_SHORT);
+            return;
+        }
+        AlertDialog alert = new AlertDialog.Builder(context)
+                .setTitle(getString(R.string.retire_title, serial))
+                .setMessage(R.string.retire_message)
+                .setPositiveButton(R.string.retire_confirm, (d, w) -> executorService.execute(() -> {
+                    boolean archived = false;
+                    String host = GetSetting(context, "smhost", "");
+                    if (GetSetting(context, "enablesm", false) && !host.isEmpty()) {
+                        try {
+                            String url = "http://" + host + ":" + GetSetting(context, "smport", 7912) + "/api/retire";
+                            archived = performSmRequest(context, url, "POST", "{\"serial\":\"" + serial + "\"}") != null;
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    final boolean ok = archived;
+                    mainHandler.post(() -> eraseCurrentTag(() -> {
+                        readSpoolSerial = null;
+                        mainHandler.post(() -> main.btnretire.setVisibility(View.GONE));
+                        showToast(getString(ok ? R.string.retire_done : R.string.retire_done_no_tracker, serial), Toast.LENGTH_LONG);
+                    }));
+                }))
+                .setNegativeButton(R.string.cancel, (d, w) -> d.dismiss())
+                .create();
+        alert.show();
+        styleDialog(alert);
     }
 
     /** Pick a fresh random serial for a new spool. Its next TAGS_PER_SPOOL writes share it. */

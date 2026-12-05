@@ -258,4 +258,10 @@
     <string name="tag_read_copy_serial">Tag read (spool #%1$s). Write now to make a second tag for this same spool.</string>
     <string name="spool_tag_written_more">Spool #%1$s: tag %2$d of %3$d written. Tap the next tag and press Write.</string>
     <string name="spool_tag_written_done">Spool #%1$s: all tags written. The next write starts a new spool.</string>
+    <string name="spool_empty_button">Spool #%1$s is empty: archive it and wipe this tag</string>
+    <string name="retire_title">Spool #%1$s empty?</string>
+    <string name="retire_message">This marks the spool as empty (archived) in your Spool Tracker and wipes this tag so you can reuse it on a new spool. Keep the tag held to the phone.</string>
+    <string name="retire_confirm">Archive and wipe</string>
+    <string name="retire_done">Spool #%1$s archived and tag wiped. It\'s ready for a new spool.</string>
+    <string name="retire_done_no_tracker">Tag wiped. The tracker didn\'t archive spool #%1$s (not reachable, or the spool isn\'t in it). Archive it on the tracker page if needed.</string>
 </resources>
