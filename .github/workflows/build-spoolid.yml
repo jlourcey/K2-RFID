@@ -53,11 +53,11 @@ jobs:
           script: |
             adb install -r apk/app-debug.apk
             adb logcat -c
-            adb shell monkey -p dngsoftware.spoolid -c android.intent.category.LAUNCHER 1
+            adb shell monkey -p dngsoftware.spoolid.fork -c android.intent.category.LAUNCHER 1
             sleep 25
             adb logcat -d -b crash > crash.txt || true
             echo "===== CRASH BUFFER =====" ; cat crash.txt
-            adb shell pidof dngsoftware.spoolid && echo "APP STILL RUNNING" || (echo "APP NOT RUNNING" && exit 1)
+            adb shell pidof dngsoftware.spoolid.fork && echo "APP STILL RUNNING" || (echo "APP NOT RUNNING" && exit 1)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
