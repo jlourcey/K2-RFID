@@ -202,4 +202,25 @@
     <string name="vendor_name">Vendor Name</string>
     <string name="filament">Filament</string>
     <string name="spool">Spool</string>
+    <!-- Tag format chooser and status line -->
+    <string name="format_cfs">Creality CFS</string>
+    <string name="format_openspool">OpenSpool</string>
+    <string name="status_hold_tag">Hold a tag against the back of your phone</string>
+    <string name="status_cfs_blank">Blank MIFARE Classic tag.\nPick your filament, then tap Write.</string>
+    <string name="status_cfs_programmed">Creality tag (already programmed).\nTap Read to load it, or Write to overwrite it.</string>
+    <string name="status_cfs_read">Creality tag: %1$s\n#%2$s · %3$s</string>
+    <string name="status_ndef_blank">Blank NFC sticker.\nPick your filament, then tap Write.</string>
+    <string name="status_ndef_other">NFC tag with other data.\nTap Write to replace it with OpenSpool data.</string>
+    <string name="status_openspool_read">OpenSpool tag: %1$s</string>
+    <string name="status_written">Written ✓  %1$s</string>
+    <string name="status_switched_cfs">Switched to Creality CFS because this is a MIFARE Classic tag.</string>
+    <string name="status_switched_openspool">Switched to OpenSpool because this is an NTAG sticker.</string>
+    <string name="status_classic_unsupported">This phone can\'t read MIFARE Classic tags (it needs an NXP NFC chip). Use NTAG stickers with OpenSpool instead.</string>
+    <string name="status_unsupported_tag">This tag type isn\'t supported.\nUse MIFARE Classic 1K (Creality) or NTAG215/216 (OpenSpool).</string>
+    <string name="need_classic_tag">Creality CFS needs a MIFARE Classic 1K tag</string>
+    <string name="need_ndef_tag">OpenSpool needs an NTAG215 or NTAG216 sticker</string>
+    <string name="tag_read_only">This tag is locked (read-only)</string>
+    <string name="tag_too_small">Tag is too small, use NTAG215 or NTAG216</string>
+    <string name="openspool_no_match">Read OpenSpool tag, but no matching filament in this printer\'s list</string>
+    <string name="classic_only_feature">This only works with Creality (MIFARE Classic) tags</string>
 </resources>

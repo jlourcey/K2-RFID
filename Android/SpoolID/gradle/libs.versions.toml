@@ -10,6 +10,8 @@ roomRuntime = "2.6.1"
 flexbox = "3.0.0"
 materialVersion = "1.13.0"
 documentfileVersion = "1.1.0"
+junit = "4.13.2"
+orgJson = "20240303"
 
 [libraries]
 activity-v108 = { module = "androidx.activity:activity", version.ref = "activityVersion" }
@@ -23,6 +25,8 @@ room-runtime = { module = "androidx.room:room-runtime", version.ref = "roomRunti
 flexbox = { module = "com.google.android.flexbox:flexbox", version.ref = "flexbox" }
 google-material = { group = "com.google.android.material", name = "material", version.ref = "materialVersion" }
 documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfileVersion" }
+junit = { module = "junit:junit", version.ref = "junit" }
+org-json = { module = "org.json:json", version.ref = "orgJson" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

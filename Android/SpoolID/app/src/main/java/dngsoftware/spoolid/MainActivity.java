@@ -30,6 +30,7 @@ import android.net.Uri;
 import android.nfc.NfcAdapter;
 import android.nfc.Tag;
 import android.nfc.tech.MifareClassic;
+import android.nfc.tech.NfcA;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -119,6 +120,11 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     tagItem[] tagItems;
     long jsonVersion;
     boolean encrypted = false;
+    boolean isClassicTag = false;          // true = MIFARE Classic (Creality), false = NTAG/NDEF
+    String TagFormat = FORMAT_CFS;         // format chosen with the toggle at the top of the screen
+    String lastWriteSummary = "";          // shown in the status line after a successful Creality write
+    static final String FORMAT_CFS = "cfs";
+    static final String FORMAT_OPENSPOOL = "openspool";
     byte[] encKey;
     private ActivityMainBinding main;
     private ManualDialogBinding manual;
@@ -222,7 +228,15 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         main.txtcolor.setTextColor(getContrastColor(Color.parseColor("#" + MaterialColor)));
 
         main.colorview.setOnClickListener(view -> openPicker());
-        main.readbutton.setOnClickListener(view -> ReadSpoolData());
+        main.readbutton.setOnClickListener(view -> onReadPressed());
+
+        // Format toggle (Creality CFS / OpenSpool). The choice is remembered between launches.
+        main.formatgroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                applyFormat(checkedId == R.id.btnopenspool ? FORMAT_OPENSPOOL : FORMAT_CFS);
+            }
+        });
+        applyFormat(GetSetting(context, "tagformat", FORMAT_CFS));
 
         main.addbutton.setOnClickListener(view -> {
             AlertDialog.Builder builder = new AlertDialog.Builder(context);
@@ -421,26 +435,236 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     public void onTagDiscovered(Tag tag) {
         try {
             currentTag = tag;
+            final boolean classic = hasTech(tag, MifareClassic.class.getName());
+            final boolean ndef = !classic && OpenSpool.supports(tag);
             mainHandler.post(() -> {
-                if (currentTag.getId().length > 4) {
-                    showToast(R.string.tag_not_compatible, Toast.LENGTH_SHORT);
-                    main.tagid.setTextColor(ContextCompat.getColor(context,R.color.primary_error));
-                    main.tagid.setText(R.string.error);
-                    return;
-                }
-                showToast(getString(R.string.tag_found) + bytesToHex(currentTag.getId()), Toast.LENGTH_SHORT);
-                main.tagid.setTextColor(ContextCompat.getColor(context,R.color.text_main));
+                isClassicTag = classic;
+                encrypted = false;
+                main.tagid.setTextColor(ContextCompat.getColor(context, R.color.text_main));
                 main.tagid.setText(bytesToHex(currentTag.getId()));
-                encKey = createKey(currentTag.getId());
-                CheckTag();
-                if (encrypted) {
-                    main.tagid.setText(format("\uD83D\uDD10 %s", bytesToHex(currentTag.getId())));
-                }
-                if (GetSetting(context, "autoread", false)) {
-                    ReadSpoolData();
+
+                if (classic) {
+                    // ---- Creality CFS (MIFARE Classic 1K) ----
+                    if (currentTag.getId().length > 4) {
+                        showToast(R.string.tag_not_compatible, Toast.LENGTH_SHORT);
+                        main.tagid.setTextColor(ContextCompat.getColor(context, R.color.primary_error));
+                        main.tagid.setText(R.string.error);
+                        setStatus(getString(R.string.status_unsupported_tag));
+                        return;
+                    }
+                    showToast(getString(R.string.tag_found) + bytesToHex(currentTag.getId()), Toast.LENGTH_SHORT);
+                    encKey = createKey(currentTag.getId());
+                    CheckTag();
+                    if (encrypted) {
+                        main.tagid.setText(format("\uD83D\uDD10 %s", bytesToHex(currentTag.getId())));
+                    }
+                    String note = "";
+                    if (!FORMAT_CFS.equals(TagFormat)) {
+                        applyFormat(FORMAT_CFS);
+                        note = "\n" + getString(R.string.status_switched_cfs);
+                    }
+                    setStatus(getString(encrypted ? R.string.status_cfs_programmed : R.string.status_cfs_blank) + note);
+                    if (GetSetting(context, "autoread", false)) {
+                        ReadSpoolData();
+                    }
+                } else if (ndef) {
+                    // ---- OpenSpool (NTAG215/216 with NDEF) ----
+                    showToast(getString(R.string.tag_found) + bytesToHex(currentTag.getId()), Toast.LENGTH_SHORT);
+                    String note = "";
+                    if (!FORMAT_OPENSPOOL.equals(TagFormat)) {
+                        applyFormat(FORMAT_OPENSPOOL);
+                        note = "\n" + getString(R.string.status_switched_openspool);
+                    }
+                    final String fNote = note;
+                    executorService.execute(() -> peekOpenSpool(fNote));
+                } else {
+                    // Phones without an NXP chip report MIFARE Classic as plain NfcA (SAK bit 0x08 set).
+                    NfcA nfcA = NfcA.get(tag);
+                    boolean looksClassic = nfcA != null && (nfcA.getSak() & 0x08) != 0;
+                    main.tagid.setTextColor(ContextCompat.getColor(context, R.color.primary_error));
+                    setStatus(getString(looksClassic ? R.string.status_classic_unsupported : R.string.status_unsupported_tag));
+                    showToast(R.string.tag_not_compatible, Toast.LENGTH_SHORT);
                 }
             });
         } catch (Exception ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Tag format support: Creality CFS (MIFARE Classic) and OpenSpool (NTAG + NDEF JSON)
+    // ---------------------------------------------------------------------------------------
+
+    static boolean hasTech(Tag tag, String techClassName) {
+        if (tag == null) return false;
+        for (String t : tag.getTechList()) {
+            if (t.equals(techClassName)) return true;
+        }
+        return false;
+    }
+
+    /** Update the hint line under the Tag ID. Safe to call from any thread. */
+    void setStatus(String text) {
+        mainHandler.post(() -> main.tagstatus.setText(text));
+    }
+
+    /** Switch the screen between Creality CFS and OpenSpool and remember the choice. */
+    void applyFormat(String fmt) {
+        TagFormat = FORMAT_OPENSPOOL.equals(fmt) ? FORMAT_OPENSPOOL : FORMAT_CFS;
+        SaveSetting(context, "tagformat", TagFormat);
+        int btn = FORMAT_OPENSPOOL.equals(TagFormat) ? R.id.btnopenspool : R.id.btncfs;
+        if (main.formatgroup.getCheckedButtonId() != btn) {
+            main.formatgroup.check(btn);
+        }
+        // OpenSpool has no spool-weight field, so hide the Size box for it.
+        int sizeVis = FORMAT_OPENSPOOL.equals(TagFormat) ? View.GONE : View.VISIBLE;
+        main.spoolsize.setVisibility(sizeVis);
+        main.sizeborder.setVisibility(sizeVis);
+        main.lblsize.setVisibility(sizeVis);
+    }
+
+    void onReadPressed() {
+        if (currentTag == null) {
+            showToast(R.string.no_tag_found, Toast.LENGTH_SHORT);
+            return;
+        }
+        if (isClassicTag) {
+            ReadSpoolData();
+        } else {
+            executorService.execute(this::ReadOpenSpool);
+        }
+    }
+
+    void onWritePressed() {
+        if (currentTag == null) {
+            showToast(R.string.no_tag_found, Toast.LENGTH_SHORT);
+            return;
+        }
+        if (FORMAT_OPENSPOOL.equals(TagFormat)) {
+            if (isClassicTag || !OpenSpool.supports(currentTag)) {
+                showToast(R.string.need_ndef_tag, Toast.LENGTH_LONG);
+                return;
+            }
+            executorService.execute(this::WriteOpenSpool);
+        } else {
+            if (!isClassicTag) {
+                showToast(R.string.need_classic_tag, Toast.LENGTH_LONG);
+                return;
+            }
+            WriteSpoolData(MaterialID, MaterialColor, GetMaterialLength(MaterialWeight));
+        }
+    }
+
+    /** Runs in the background right after an NTAG is detected, to fill in the status line. */
+    void peekOpenSpool(String note) {
+        try {
+            OpenSpool.Data d = OpenSpool.read(currentTag);
+            if (d != null) {
+                setStatus(getString(R.string.status_openspool_read, d.summary()) + note);
+                if (GetSetting(context, "autoread", false)) {
+                    showOpenSpool(d);
+                }
+            } else {
+                setStatus(getString(OpenSpool.hasData(currentTag) ? R.string.status_ndef_other : R.string.status_ndef_blank) + note);
+            }
+        } catch (Exception e) {
+            setStatus(getString(R.string.status_ndef_blank) + note);
+        }
+    }
+
+    void ReadOpenSpool() {
+        try {
+            OpenSpool.Data d = OpenSpool.read(currentTag);
+            if (d == null) {
+                showToast(R.string.unknown_or_empty_tag, Toast.LENGTH_SHORT);
+                return;
+            }
+            showOpenSpool(d);
+        } catch (Exception e) {
+            showToast(R.string.error_reading_tag, Toast.LENGTH_SHORT);
+        }
+    }
+
+    /** Show OpenSpool data on screen. Call from a background thread (it looks up the database). */
+    void showOpenSpool(OpenSpool.Data d) {
+        final String[] match = findFilamentFor(d);
+        mainHandler.post(() -> {
+            try {
+                MaterialColor = d.colorHex;
+                int c = Color.parseColor("#" + MaterialColor);
+                main.colorview.setBackgroundColor(c);
+                main.txtcolor.setText(MaterialColor);
+                main.txtcolor.setTextColor(getContrastColor(c));
+                main.tagstatus.setText(getString(R.string.status_openspool_read, d.summary()));
+                if (match != null) {
+                    MaterialID = match[0];
+                    main.brand.setSelection(badapter.getPosition(match[1]));
+                    mainHandler.postDelayed(() -> main.material.setSelection(getMaterialPos(madapter, match[0])), 300);
+                    showToast(R.string.data_read_from_tag, Toast.LENGTH_SHORT);
+                } else {
+                    showToast(R.string.openspool_no_match, Toast.LENGTH_LONG);
+                }
+            } catch (Exception ignored) {
+                showToast(R.string.error_reading_tag, Toast.LENGTH_SHORT);
+            }
+        });
+    }
+
+    /**
+     * Find the filament in the current printer's list that best matches an OpenSpool tag:
+     * same brand and type first, then a "Generic" filament of that type, then any of that type.
+     *
+     * @return {filamentId, brand} or null if nothing has the same material type.
+     */
+    String[] findFilamentFor(OpenSpool.Data d) {
+        String[] generic = null, any = null;
+        List<Filament> all;
+        try {
+            all = matDb.getAllItems();
+        } catch (Exception e) {
+            return null;
+        }
+        for (Filament f : all) {
+            try {
+                JSONObject base = new JSONObject(f.filamentParam).getJSONObject("base");
+                if (!base.optString("meterialType", "").equalsIgnoreCase(d.type)) continue;
+                String[] hit = {f.filamentID, f.filamentVendor};
+                if (f.filamentVendor.equalsIgnoreCase(d.brand)) return hit;
+                if (generic == null && f.filamentVendor.equalsIgnoreCase("Generic")) generic = hit;
+                if (any == null) any = hit;
+            } catch (Exception ignored) {
+            }
+        }
+        return generic != null ? generic : any;
+    }
+
+    /** Write the filament selected on screen to an NTAG as OpenSpool. Runs in the background. */
+    void WriteOpenSpool() {
+        try {
+            JSONObject base = new JSONObject(GetMaterialInfo(matDb, MaterialID)).getJSONObject("base");
+            OpenSpool.Data d = new OpenSpool.Data(
+                    base.optString("meterialType", "PLA"),
+                    MaterialColor,
+                    base.optString("brand", "Generic"),
+                    base.optString("minTemp", ""),
+                    base.optString("maxTemp", ""));
+            switch (OpenSpool.write(currentTag, d)) {
+                case OK:
+                    playBeep();
+                    showToast(R.string.data_written_to_tag, Toast.LENGTH_SHORT);
+                    setStatus(getString(R.string.status_written, d.summary()));
+                    break;
+                case READ_ONLY:
+                    showToast(R.string.tag_read_only, Toast.LENGTH_LONG);
+                    break;
+                case TOO_SMALL:
+                    showToast(R.string.tag_too_small, Toast.LENGTH_LONG);
+                    break;
+                default:
+                    showToast(R.string.need_ndef_tag, Toast.LENGTH_LONG);
+                    break;
+            }
+        } catch (Exception e) {
+            showToast(R.string.error_writing_to_tag, Toast.LENGTH_SHORT);
         }
     }
 
@@ -471,7 +695,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             matDb = rdb.matDB();
             mainHandler.post(() -> {
                 try {
-                    main.writebutton.setOnClickListener(view -> WriteSpoolData(MaterialID, MaterialColor, GetMaterialLength(MaterialWeight)));
+                    main.writebutton.setOnClickListener(view -> onWritePressed());
                     badapter = new ArrayAdapter<>(context, R.layout.spinner_item, getMaterialBrands(matDb));
                     main.brand.setAdapter(badapter);
                     if (SelectedBrand < main.brand.getCount()) {
@@ -536,6 +760,10 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
 
     String ReadTag() {
         if (currentTag == null) return null;
+        if (!isClassicTag) {
+            showToast(R.string.classic_only_feature, Toast.LENGTH_LONG);
+            return null;
+        }
         MifareClassic mfc = MifareClassic.get(currentTag);
         if (mfc != null && mfc.getType() == MifareClassic.TYPE_CLASSIC) {
             try {
@@ -582,6 +810,12 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     }
 
     void WriteTag(String tagData) {
+        if (currentTag != null && !isClassicTag) {
+            showToast(R.string.need_classic_tag, Toast.LENGTH_LONG);
+            return;
+        }
+        final String summary = lastWriteSummary.isEmpty() ? getString(R.string.format_cfs) : lastWriteSummary;
+        lastWriteSummary = "";
         if (currentTag != null) {
             executorService.execute(() -> {
                 MifareClassic mfc = MifareClassic.get(currentTag);
@@ -619,6 +853,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                         }
                         playBeep();
                         showToast(R.string.data_written_to_tag, Toast.LENGTH_SHORT);
+                        setStatus(getString(R.string.status_written, summary));
 
                     } catch (Exception e) {
                         showToast(R.string.error_writing_to_tag, Toast.LENGTH_SHORT);
@@ -634,6 +869,10 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     }
 
     void FormatTag() {
+        if (currentTag != null && !isClassicTag) {
+            showToast(R.string.classic_only_feature, Toast.LENGTH_LONG);
+            return;
+        }
         if (currentTag != null) {
             AlertDialog.Builder builder = new AlertDialog.Builder(context);
             SpannableString titleText = new SpannableString(getString(R.string.format_tag_q));
@@ -724,6 +963,9 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                                 main.brand.setSelection(badapter.getPosition(Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1]));
                                 mainHandler.postDelayed(() -> main.material.setSelection(getMaterialPos(madapter, MaterialID)), 300);
                                 main.spoolsize.setSelection(sadapter.getPosition(GetMaterialWeight(Length)));
+                                main.tagstatus.setText(getString(R.string.status_cfs_read,
+                                        Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1] + " " + MaterialName,
+                                        MaterialColor, GetMaterialWeight(Length)));
                                 showToast(R.string.data_read_from_tag, Toast.LENGTH_SHORT);
                             } else {
                                 showToast(R.string.unknown_or_empty_tag, Toast.LENGTH_SHORT);
@@ -751,6 +993,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         }
         String reserve = "00000000000000";
         String batch = "A2";
+        lastWriteSummary = MaterialVendor + " " + MaterialName + "  #" + Color + "  " + GetMaterialWeight(Length);
         WriteTag("AB124" + vendorId + batch + filamentId + color + Length + serialNum + reserve + PrinterType);
     }
 
@@ -2150,6 +2393,10 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     void readTagMemory(TagDialogBinding tdl) {
         if (currentTag == null) {
             showToast(getString(R.string.no_tag_found), Toast.LENGTH_SHORT);
+            return;
+        }
+        if (!isClassicTag) {
+            showToast(R.string.classic_only_feature, Toast.LENGTH_LONG);
             return;
         }
         executorService.execute(() -> {

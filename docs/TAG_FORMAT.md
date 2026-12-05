@@ -112,12 +112,39 @@ python3 tools/cfs_tag.py selftest
 python3 tools/cfs_tag.py encode --uid 1A2B3C4D --material 01001 --color FF0000 --weight 1kg --printer k2
 ```
 
-## 7. Notes for adding other tag formats
+## 7. OpenSpool (supported by the Android app in this fork)
+
+Spec: <https://github.com/spuder/OpenSpool/blob/main/docs/rfid.md>.
+Implementation: [`Android/SpoolID/.../OpenSpool.java`](../Android/SpoolID/app/src/main/java/dngsoftware/spoolid/OpenSpool.java).
+
+* **Chip:** NTAG215 (504 bytes) or NTAG216 (888 bytes). NTAG213 is too small per the spec.
+* **Data:** one NDEF record, MIME type `application/json`, no encryption, no keys.
+* **JSON** – every value is a string, `color_hex` has no `#`:
+
+```json
+{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB",
+ "brand":"Generic","min_temp":"220","max_temp":"240"}
+```
+
+How the app fills it in from the printer's filament list (`material_database.json` → `base`):
+
+| OpenSpool field | Taken from |
+|-----------------|-----------|
+| `type`      | `base.meterialType` (sic) e.g. `PLA`, `PETG` |
+| `brand`     | `base.brand` |
+| `min_temp` / `max_temp` | `base.minTemp` / `base.maxTemp` |
+| `color_hex` | the colour picked on screen |
+
+When reading an OpenSpool tag, the app picks the filament in the current printer's list with
+the same brand **and** type; failing that a `Generic` filament of that type; failing that any
+filament of that type.
+
+## 8. Notes for adding other tag formats
 
 | Format | Tag chip | Can we write it? | Notes |
 |--------|----------|------------------|-------|
 | Creality CFS (this doc) | MIFARE Classic 1K | Yes | |
-| OpenSpool | NTAG215/216 | Yes | Open standard: NDEF record, MIME `application/json` with brand/type/colour/temps. |
+| OpenSpool | NTAG215/216 | Yes – **done** (Android) | See section 7. |
 | Prusa OpenPrintTag | ISO 15693 (NFC-V, e.g. ICODE SLIX2) | Yes, with an NFC-V capable reader | Open standard, CBOR data in NDEF. ACR122U cannot read NFC-V. |
 | Bambu Lab | MIFARE Classic 1K | **No** (only copy whole tags) | Data is RSA-signed by Bambu; new valid tags can't be created. |
 

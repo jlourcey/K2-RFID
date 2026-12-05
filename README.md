@@ -1,4 +1,34 @@
-# CFS-RFID
+# CFS-RFID (jlourcey fork)
+
+## What's new in this fork
+
+* **Tag format documented** – [`docs/TAG_FORMAT.md`](docs/TAG_FORMAT.md) explains exactly what is
+  written to a Creality tag (keys, encryption, every field), with a runnable Python reference in
+  [`tools/cfs_tag.py`](tools/cfs_tag.py).
+* **Android app**
+  * New **Creality CFS / OpenSpool** switch at the top of the screen.
+    OpenSpool tags use cheap NTAG215/216 stickers and work with OpenSpool-compatible readers.
+  * The app **detects the tag type** when you tap it and switches format for you.
+  * A **status line** under the Tag ID tells you what to do next
+    (e.g. *"Blank NFC sticker. Pick your filament, then tap Write."*) and what was read or written.
+  * Clear messages when a feature needs a different tag type, or when your phone can't read
+    MIFARE Classic (it needs an NXP NFC chip).
+  * Fixed the build (view binding was not enabled), and test builds now install as
+    `dngsoftware.spoolid.fork`, next to the Play Store app.
+
+### Building the Android app (beginner steps)
+
+1. Install [Android Studio](https://developer.android.com/studio).
+2. *File → Open…* and choose the `Android/SpoolID` folder of this repository.
+3. Wait for "Gradle sync" to finish (bottom status bar).
+4. On your phone enable *Developer options → USB debugging*, plug it in, and press the green ▶ *Run* button.
+
+Or from a terminal with the Android SDK installed: `cd Android/SpoolID && gradle assembleDebug`
+— the app is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+---
+
+## Original project
 K2/K1/HI/CFS RFID Programming.<br>
 
 The tags required are <a href=https://en.wikipedia.org/wiki/MIFARE>MIFARE</a> Classic 1k tags.<br>
