@@ -223,4 +223,35 @@
     <string name="tag_too_small">Tag is too small, use NTAG215 or NTAG216</string>
     <string name="openspool_no_match">Read OpenSpool tag, but no matching filament in this printer\'s list</string>
     <string name="classic_only_feature">This only works with Creality (MIFARE Classic) tags</string>
+    <!-- Colour library -->
+    <string name="choose_a_color">Choose a colour</string>
+    <string name="choose_a_color_hint">Pick the manufacturer, then tap the colour on your spool label. Type to search, e.g. \"mint\".</string>
+    <string name="manufacturer">Manufacturer</string>
+    <string name="basic_colors">Basic colours</string>
+    <string name="all_manufacturers">All manufacturers</string>
+    <string name="search_colors">Search colours</string>
+    <string name="custom_color">Custom colour…</string>
+    <string name="color_source">Colour names from SpoolmanDB (community data, MIT licence). Hex codes are close matches, not exact.</string>
+    <plurals name="colors_found">
+        <item quantity="one">%1$d colour · %2$s</item>
+        <item quantity="other">%1$d colours · %2$s</item>
+    </plurals>
+    <string name="no_colors_try_all">No matches in %1$s. Try \"All manufacturers\" or Custom colour.</string>
+    <!-- Printer setup -->
+    <string name="add_printers">Add printers</string>
+    <string name="setup_welcome_title">Welcome! Which printers do you have?</string>
+    <string name="setup_hint">Tick every printer you own. You can add or remove printers later from the menu.</string>
+    <string name="loading_printer_list">Loading the printer list from Creality…</string>
+    <string name="printer_list_failed">Couldn\'t load the printer list. Check that you are connected to the internet and try again.</string>
+    <string name="retry">Retry</string>
+    <string name="later">Later</string>
+    <string name="select_all">Select all</string>
+    <string name="add_selected">Add selected</string>
+    <string name="adding_printers">Adding printers</string>
+    <string name="adding_n_of_m">Downloading %1$d of %2$d:\n%3$s</string>
+    <string name="printers_added_summary">Added: %1$s</string>
+    <string name="printers_failed_summary">Couldn\'t add: %1$s\nCheck your internet connection and try again from Menu → Add printers.</string>
+    <string name="all_printers_added">All available printers are already added</string>
+    <string name="pick_at_least_one">Tick at least one printer</string>
+    <string name="done">Done</string>
 </resources>

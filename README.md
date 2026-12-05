@@ -13,6 +13,16 @@
     (e.g. *"Blank NFC sticker. Pick your filament, then tap Write."*) and what was read or written.
   * Clear messages when a feature needs a different tag type, or when your phone can't read
     MIFARE Classic (it needs an NXP NFC chip).
+  * **Easier first launch:** a welcome screen lists every supported Creality printer with
+    checkboxes, so you can tick all of yours (or *Select all*) and add them in one go.
+    You can add more any time from *Menu → Add printers*.
+  * **Colour library:** tapping the colour box opens a list of **5,200+ named colours from
+    87 manufacturers** (Jayo, Bambu Lab, Creality, eSun, Elegoo, Polymaker, Sunlu, …) plus
+    basic colours. Pick the manufacturer, then tap the colour on your spool label, or just
+    type to search (e.g. *"mint"* finds Jayo Mint Green, #7FFFD4). *Custom colour…* still
+    opens the RGB picker. When you read a tag, the colour's name is shown if it is known.
+    Colour data comes from [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT licence);
+    refresh it with `python3 tools/build_filament_colors.py <path to SpoolmanDB clone>`.
   * Fixed the build (view binding was not enabled), and test builds now install as
     `dngsoftware.spoolid.fork`, next to the Play Store app.
 

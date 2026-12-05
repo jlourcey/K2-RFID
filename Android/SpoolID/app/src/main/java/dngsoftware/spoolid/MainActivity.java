@@ -89,6 +89,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import dngsoftware.spoolid.databinding.ActivityMainBinding;
 import dngsoftware.spoolid.databinding.AddDialogBinding;
+import dngsoftware.spoolid.databinding.ColorLibraryDialogBinding;
 import dngsoftware.spoolid.databinding.EditDialogBinding;
 import dngsoftware.spoolid.databinding.ManualDialogBinding;
 import dngsoftware.spoolid.databinding.PickerDialogBinding;
@@ -144,6 +145,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     private DrawerLayout drawerLayout;
     private static final int PERMISSION_REQUEST_CODE = 2;
     private PickerDialogBinding colorDialog;
+    Dialog colorLibraryDialog;
 
 
     @Override
@@ -200,7 +202,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         }
 
         if (printerDb.isEmpty()) {
-            openManage(true);
+            openPrinterSetup(true);
         }
 
         padapter = new ArrayAdapter<>(context, R.layout.spinner_item, printerDb);
@@ -227,7 +229,8 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         main.txtcolor.setText(MaterialColor);
         main.txtcolor.setTextColor(getContrastColor(Color.parseColor("#" + MaterialColor)));
 
-        main.colorview.setOnClickListener(view -> openPicker());
+        main.colorview.setOnClickListener(view -> openColorLibrary());
+        executorService.execute(() -> FilamentColors.get(context));   // pre-load the colour library
         main.readbutton.setOnClickListener(view -> onReadPressed());
 
         // Format toggle (Creality CFS / OpenSpool). The choice is remembered between launches.
@@ -290,7 +293,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         main.colorspin.setOnTouchListener((v, event) -> {
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
-                    openPicker();
+                    openColorLibrary();
                     break;
                 case MotionEvent.ACTION_UP:
                     v.performClick();
@@ -345,11 +348,13 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
         int id = item.getItemId();
         if (printerDb.isEmpty()) {
-            openManage(true);
+            openPrinterSetup(true);
             drawerLayout.closeDrawer(GravityCompat.START);
             return true;
         }
-        if (id == R.id.nav_upload) {
+        if (id == R.id.nav_setup) {
+            openPrinterSetup(false);
+        } else if (id == R.id.nav_upload) {
             openUpload();
         } else if (id == R.id.nav_download) {
             openUpdate();
@@ -410,6 +415,9 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         }
         if (spoolDialog != null && spoolDialog.isShowing()) {
             spoolDialog.dismiss();
+        }
+        if (colorLibraryDialog != null && colorLibraryDialog.isShowing()) {
+            colorLibraryDialog.dismiss();
         }
         if (nfcAdapter != null && nfcAdapter.isEnabled()) {
             try {
@@ -589,11 +597,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         final String[] match = findFilamentFor(d);
         mainHandler.post(() -> {
             try {
-                MaterialColor = d.colorHex;
-                int c = Color.parseColor("#" + MaterialColor);
-                main.colorview.setBackgroundColor(c);
-                main.txtcolor.setText(MaterialColor);
-                main.txtcolor.setTextColor(getContrastColor(c));
+                setMainColor(d.colorHex, colorNameFor(d.colorHex, match != null ? match[1] : d.brand));
                 main.tagstatus.setText(getString(R.string.status_openspool_read, d.summary()));
                 if (match != null) {
                     MaterialID = match[0];
@@ -665,6 +669,294 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
             }
         } catch (Exception e) {
             showToast(R.string.error_writing_to_tag, Toast.LENGTH_SHORT);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Colour library: named colours from the major filament manufacturers
+    // ---------------------------------------------------------------------------------------
+
+    /** Set the colour shown on the main screen. name may be null (then only the hex code is shown). */
+    void setMainColor(String hex, String name) {
+        MaterialColor = OpenSpool.cleanHex(hex);
+        int c = Color.parseColor("#" + MaterialColor);
+        main.colorview.setBackgroundColor(c);
+        main.txtcolor.setText(name == null || name.isEmpty() ? MaterialColor : name + "  #" + MaterialColor);
+        main.txtcolor.setTextColor(getContrastColor(c));
+    }
+
+    /** Look up the manufacturer's name for a colour code, e.g. ("7FFFD4", "JAYO") gives "Mint Green". */
+    String colorNameFor(String hex, String brand) {
+        try {
+            return FilamentColors.get(context).nameFor(hex, brand);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    void openColorLibrary() {
+        if (colorLibraryDialog != null && colorLibraryDialog.isShowing()) return;
+        executorService.execute(() -> {
+            FilamentColors lib = FilamentColors.get(context);
+            mainHandler.post(() -> showColorLibrary(lib));
+        });
+    }
+
+    void showColorLibrary(FilamentColors lib) {
+        try {
+            Dialog dlg = new Dialog(context, R.style.Theme_SpoolID);
+            dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            ColorLibraryDialogBinding cl = ColorLibraryDialogBinding.inflate(getLayoutInflater());
+            dlg.setContentView(cl.getRoot());
+            colorLibraryDialog = dlg;
+
+            List<String> names = lib.groupNames();
+            // Start on the manufacturer chosen on the main screen, if we have its colours.
+            final int[] group = {lib.groupForBrand(MaterialVendor)};
+
+            ArrayAdapter<String> groupAdapter = new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, names);
+            cl.brandmenu.setAdapter(groupAdapter);
+            if (!names.isEmpty()) cl.brandmenu.setText(names.get(group[0]), false);
+
+            ColorLibraryAdapter adapter = new ColorLibraryAdapter(entry -> {
+                setMainColor(entry.hex, entry.name);
+                dlg.dismiss();
+            });
+            cl.colorlist.setLayoutManager(new LinearLayoutManager(context));
+            cl.colorlist.setAdapter(adapter);
+
+            Runnable refresh = () -> {
+                if (names.isEmpty()) {
+                    adapter.setItems(new ArrayList<>());
+                    return;
+                }
+                String q = cl.search.getText() == null ? "" : cl.search.getText().toString();
+                List<FilamentColors.Entry> list = lib.search(group[0], q);
+                adapter.setItems(list);
+                cl.colorlist.scrollToPosition(0);
+                String groupName = names.get(group[0]);
+                if (list.isEmpty() && group[0] != FilamentColors.GROUP_ALL) {
+                    cl.txtcount.setText(getString(R.string.no_colors_try_all, groupName));
+                } else {
+                    cl.txtcount.setText(getResources().getQuantityString(R.plurals.colors_found, list.size(), list.size(), groupName));
+                }
+            };
+
+            cl.brandmenu.setOnItemClickListener((parent, view, position, id) -> {
+                int idx = names.indexOf(groupAdapter.getItem(position));
+                group[0] = Math.max(idx, 0);
+                refresh.run();
+            });
+            cl.search.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    refresh.run();
+                }
+
+                @Override
+                public void afterTextChanged(android.text.Editable s) {
+                }
+            });
+            cl.btncustom.setOnClickListener(v -> {
+                dlg.dismiss();
+                openPicker();
+            });
+            cl.btnclose.setOnClickListener(v -> dlg.dismiss());
+
+            refresh.run();
+            dlg.show();
+        } catch (Exception ignored) {
+            openPicker();   // fall back to the old RGB picker if anything goes wrong
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Printer setup: tick several printers at once (used on first launch and from the menu)
+    // ---------------------------------------------------------------------------------------
+
+    void styleDialog(AlertDialog alert) {
+        if (alert.getWindow() != null) {
+            alert.getWindow().setBackgroundDrawableResource(R.color.background_alt);
+        }
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
+            Button b = alert.getButton(which);
+            if (b != null) b.setTextColor(ContextCompat.getColor(context, R.color.primary_brand));
+        }
+    }
+
+    void openPrinterSetup(boolean firstRun) {
+        AlertDialog loading = new AlertDialog.Builder(context)
+                .setTitle(firstRun ? R.string.setup_welcome_title : R.string.add_printers)
+                .setMessage(R.string.loading_printer_list)
+                .setCancelable(false)
+                .create();
+        loading.show();
+        styleDialog(loading);
+        final List<String> have = new ArrayList<>(printerDb);
+        executorService.execute(() -> {
+            List<String> names = new ArrayList<>();
+            try {
+                JSONArray matches = findPrinters(context, printerTypes, "0.4");
+                for (int i = 0; i < matches.length(); i++) {
+                    String name = matches.getJSONObject(i).getString("name");
+                    // Same rule as the Manage Printers screen: older installs call the Hi "HI".
+                    if (name.equalsIgnoreCase("creality hi") && have.contains("HI")) name = "HI";
+                    if (!names.contains(name)) names.add(name);
+                }
+            } catch (Exception ignored) {
+            }
+            Collections.sort(names, String::compareToIgnoreCase);
+            mainHandler.post(() -> {
+                loading.dismiss();
+                showPrinterChoices(names, firstRun);
+            });
+        });
+    }
+
+    void showPrinterChoices(List<String> names, boolean firstRun) {
+        if (names.isEmpty()) {
+            AlertDialog err = new AlertDialog.Builder(context)
+                    .setTitle(firstRun ? R.string.setup_welcome_title : R.string.add_printers)
+                    .setMessage(R.string.printer_list_failed)
+                    .setPositiveButton(R.string.retry, (d, w) -> openPrinterSetup(firstRun))
+                    .setNegativeButton(firstRun ? R.string.later : R.string.cancel, (d, w) -> d.dismiss())
+                    .create();
+            err.show();
+            styleDialog(err);
+            return;
+        }
+        List<String> available = new ArrayList<>();
+        for (String n : names) {
+            if (!printerDb.contains(n)) available.add(n);
+        }
+        if (available.isEmpty()) {
+            showToast(R.string.all_printers_added, Toast.LENGTH_LONG);
+            return;
+        }
+        final String[] items = available.toArray(new String[0]);
+        final boolean[] checked = new boolean[items.length];
+
+        // Title plus a one-line hint (a checkbox list can't also show a normal message).
+        android.widget.TextView title = new android.widget.TextView(context);
+        String head = getString(firstRun ? R.string.setup_welcome_title : R.string.add_printers);
+        SpannableString titleText = new SpannableString(head + "\n" + getString(R.string.setup_hint));
+        titleText.setSpan(new ForegroundColorSpan(ContextCompat.getColor(context, R.color.primary_brand)), 0, head.length(), 0);
+        titleText.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, head.length(), 0);
+        titleText.setSpan(new android.text.style.RelativeSizeSpan(1.25f), 0, head.length(), 0);
+        titleText.setSpan(new ForegroundColorSpan(ContextCompat.getColor(context, R.color.text_alt)), head.length(), titleText.length(), 0);
+        title.setText(titleText);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        title.setPadding(pad, pad, pad, pad / 2);
+        title.setTextSize(16);
+
+        AlertDialog alert = new AlertDialog.Builder(context)
+                .setCustomTitle(title)
+                .setMultiChoiceItems(items, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton(R.string.add_selected, null)
+                .setNeutralButton(R.string.select_all, null)
+                .setNegativeButton(firstRun ? R.string.later : R.string.cancel, (d, w) -> d.dismiss())
+                .setCancelable(!firstRun)
+                .create();
+        alert.setOnShowListener(di -> {
+            // Override the buttons so "Select all" and an empty "Add" don't close the list.
+            alert.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                for (int i = 0; i < items.length; i++) {
+                    checked[i] = true;
+                    alert.getListView().setItemChecked(i, true);
+                }
+            });
+            alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                List<String> chosen = new ArrayList<>();
+                for (int i = 0; i < items.length; i++) {
+                    if (checked[i]) chosen.add(items[i]);
+                }
+                if (chosen.isEmpty()) {
+                    showToast(R.string.pick_at_least_one, Toast.LENGTH_SHORT);
+                    return;
+                }
+                alert.dismiss();
+                addPrinters(chosen);
+            });
+        });
+        alert.show();
+        styleDialog(alert);
+    }
+
+    void addPrinters(List<String> chosen) {
+        AlertDialog progress = new AlertDialog.Builder(context)
+                .setTitle(R.string.adding_printers)
+                .setMessage(getString(R.string.adding_n_of_m, 1, chosen.size(), chosen.get(0)))
+                .setCancelable(false)
+                .create();
+        progress.show();
+        styleDialog(progress);
+        executorService.execute(() -> {
+            List<String> ok = new ArrayList<>();
+            List<String> failed = new ArrayList<>();
+            for (int i = 0; i < chosen.size(); i++) {
+                final String msg = getString(R.string.adding_n_of_m, i + 1, chosen.size(), chosen.get(i));
+                mainHandler.post(() -> progress.setMessage(msg));
+                if (addPrinterBlocking(chosen.get(i))) {
+                    ok.add(chosen.get(i));
+                } else {
+                    failed.add(chosen.get(i));
+                }
+            }
+            mainHandler.post(() -> {
+                progress.dismiss();
+                // Adding a printer opens its database, which closes the one the main screen uses
+                // (filamentDB keeps one open at a time), so reopen the current printer's list.
+                if (PrinterType != null && !PrinterType.isEmpty()) {
+                    setMatDb(PrinterType);
+                }
+                if (!ok.isEmpty()) {
+                    int pos = padapter.getPosition(ok.get(0));
+                    if (pos >= 0) main.type.setSelection(pos);
+                }
+                StringBuilder msg = new StringBuilder();
+                if (!ok.isEmpty()) msg.append(getString(R.string.printers_added_summary, android.text.TextUtils.join(", ", ok)));
+                if (!failed.isEmpty()) {
+                    if (msg.length() > 0) msg.append("\n\n");
+                    msg.append(getString(R.string.printers_failed_summary, android.text.TextUtils.join(", ", failed)));
+                }
+                AlertDialog done = new AlertDialog.Builder(context)
+                        .setTitle(R.string.add_printers)
+                        .setMessage(msg.toString())
+                        .setPositiveButton(R.string.done, (d, w) -> d.dismiss())
+                        .create();
+                done.show();
+                styleDialog(done);
+            });
+        });
+    }
+
+    /** Download one printer's filament list and add the printer. Runs on a background thread. */
+    boolean addPrinterBlocking(String printerName) {
+        try {
+            PrinterManager manager = new PrinterManager(context);
+            if (manager.getList().contains(printerName)) return true;
+            String json = getJsonDB(context, printerName, "0.4");
+            if (json == null || !json.contains("\"kvParam\"")) return false;
+            JSONObject result = new JSONObject(new JSONObject(json).getString("result"));
+            long newVer = result.getLong("version");
+            filamentDB tdb = filamentDB.getInstance(context, printerName.toLowerCase());
+            populateDatabase(context, tdb.matDB(), json, printerName.toLowerCase());
+            SaveSetting(context, "version_" + printerName.toLowerCase(), newVer);
+            manager.addItem(printerName);
+            if (tdb.isOpen()) tdb.close();
+            mainHandler.post(() -> {
+                if (!printerDb.contains(printerName)) {
+                    printerDb.add(printerName);
+                    padapter.notifyDataSetChanged();
+                }
+            });
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -954,11 +1246,9 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                     mainHandler.postDelayed(() -> {
                         try {
                             if (GetMaterialName(matDb, MaterialID) != null) {
-                                MaterialColor = tagData.substring(18, 24);
                                 String Length = tagData.substring(24, 28);
-                                main.colorview.setBackgroundColor(Color.parseColor("#" + MaterialColor));
-                                main.txtcolor.setText(MaterialColor);
-                                main.txtcolor.setTextColor(getContrastColor(Color.parseColor("#" + MaterialColor)));
+                                setMainColor(tagData.substring(18, 24), colorNameFor(tagData.substring(18, 24),
+                                        Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1]));
                                 MaterialName = Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[0];
                                 main.brand.setSelection(badapter.getPosition(Objects.requireNonNull(GetMaterialName(matDb, MaterialID))[1]));
                                 mainHandler.postDelayed(() -> main.material.setSelection(getMaterialPos(madapter, MaterialID)), 300);
