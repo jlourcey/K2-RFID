@@ -264,4 +264,11 @@
     <string name="retire_confirm">Archive and wipe</string>
     <string name="retire_done">Spool #%1$s archived and tag wiped. It\'s ready for a new spool.</string>
     <string name="retire_done_no_tracker">Tag wiped. The tracker didn\'t archive spool #%1$s (not reachable, or the spool isn\'t in it). Archive it on the tracker page if needed.</string>
+    <string name="pick_existing_spool">Pick existing spool</string>
+    <string name="pick_title">Pick a spool from your tracker</string>
+    <string name="pick_search_hint">Search: brand, color, material or #number</string>
+    <string name="pick_loading">Loading your spools…</string>
+    <string name="pick_failed">Couldn\'t reach the tracker. Check the host and port in Settings.</string>
+    <string name="pick_none">No active spools in the tracker yet.</string>
+    <string name="pick_chosen">Spool #%1$d picked. Now write its tags (up to 2).</string>
 </resources>

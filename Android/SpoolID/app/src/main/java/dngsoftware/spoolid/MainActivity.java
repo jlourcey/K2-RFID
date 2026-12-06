@@ -183,10 +183,12 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         if (GetSetting(context, "enablesm", false))
         {
             main.smbutton.setVisibility(View.VISIBLE);
+            main.btnpick.setVisibility(View.VISIBLE);
             executorService.execute(() -> matcher = new ColorMatcher(context));
         }
         else {
             main.smbutton.setVisibility(View.INVISIBLE);
+            main.btnpick.setVisibility(View.GONE);
         }
         main.smbutton.setOnClickListener(view ->
         {
@@ -240,6 +242,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
         executorService.execute(() -> FilamentColors.get(context));   // pre-load the colour library
         main.readbutton.setOnClickListener(view -> onReadPressed());
         main.btnretire.setOnClickListener(view -> retireSpool());
+        main.btnpick.setOnClickListener(view -> pickExistingSpool());
 
         // Format toggle (Creality CFS / OpenSpool). The choice is remembered between launches.
         main.formatgroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
@@ -1376,6 +1379,102 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                 showToast(getString(R.string.spool_tag_written_done, serialNum), Toast.LENGTH_LONG);
             }
         });
+    }
+
+    /** "Pick existing spool": choose a spool from the tracker; the next 2 tags get its number. */
+    void pickExistingSpool() {
+        String host = GetSetting(context, "smhost", "");
+        if (host.isEmpty()) {
+            showToast(getString(R.string.spoolman_host_is_not_set), Toast.LENGTH_SHORT);
+            return;
+        }
+        final String url = "http://" + host + ":" + GetSetting(context, "smport", 7912) + "/api/v1/spool";
+        showToast(getString(R.string.pick_loading), Toast.LENGTH_SHORT);
+        executorService.execute(() -> {
+            final List<String> labels = new ArrayList<>();
+            final List<Integer> ids = new ArrayList<>();
+            try {
+                String res = performSmRequest(context, url, "GET", null);
+                JSONArray arr = new JSONArray(res == null ? "[]" : res);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject sp = arr.getJSONObject(i);
+                    int id = sp.optInt("id", 0);
+                    if (id <= 1 || id > 999999 || sp.optBoolean("archived", false)) continue;
+                    String name = sp.optString("name", "");
+                    JSONObject fil = sp.optJSONObject("filament");
+                    if (name.isEmpty() && fil != null) {
+                        JSONObject v = fil.optJSONObject("vendor");
+                        name = ((v != null ? v.optString("name", "") + " " : "") + fil.optString("name", "")).trim();
+                    }
+                    String material = sp.optString("material", fil != null ? fil.optString("material", "") : "");
+                    double left = sp.optDouble("remaining_weight", Double.NaN);
+                    String label = "#" + id + "  " + name
+                            + (material.isEmpty() ? "" : "  (" + material + ")")
+                            + (Double.isNaN(left) ? "" : String.format(Locale.US, "  %.0f g", left));
+                    labels.add(label);
+                    ids.add(id);
+                }
+            } catch (Exception e) {
+                showToast(getString(R.string.pick_failed), Toast.LENGTH_LONG);
+                return;
+            }
+            mainHandler.post(() -> {
+                if (isGone()) return;
+                if (labels.isEmpty()) {
+                    showToast(getString(R.string.pick_none), Toast.LENGTH_LONG);
+                    return;
+                }
+                showSpoolPicker(labels, ids);
+            });
+        });
+    }
+
+    void showSpoolPicker(List<String> labels, List<Integer> ids) {
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(context);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, 0);
+        android.widget.EditText search = new android.widget.EditText(context);
+        search.setHint(R.string.pick_search_hint);
+        search.setSingleLine(true);
+        box.addView(search);
+        final List<String> shown = new ArrayList<>(labels);
+        final ArrayAdapter<String> adapter = new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, shown);
+        android.widget.ListView list = new android.widget.ListView(context);
+        list.setAdapter(adapter);
+        list.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                (int) (360 * getResources().getDisplayMetrics().density)));
+        box.addView(list);
+        final AlertDialog dlg = new AlertDialog.Builder(context)
+                .setTitle(R.string.pick_title)
+                .setView(box)
+                .setNegativeButton(R.string.cancel, (d, w) -> d.dismiss())
+                .create();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) {
+                String[] words = e.toString().toLowerCase(Locale.ROOT).trim().split("\\s+");
+                shown.clear();
+                for (String l : labels) {
+                    String low = l.toLowerCase(Locale.ROOT);
+                    boolean all = true;
+                    for (String w : words) if (!w.isEmpty() && !low.contains(w)) { all = false; break; }
+                    if (all) shown.add(l);
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            int spoolId = ids.get(labels.indexOf(shown.get(position)));
+            pendingSerial = String.format(Locale.US, "%06d", spoolId);
+            pendingWritesLeft = TAGS_PER_SPOOL;
+            safeDismiss(dlg);
+            showToast(getString(R.string.pick_chosen, spoolId), Toast.LENGTH_LONG);
+        });
+        dlg.show();
+        styleDialog(dlg);
     }
 
     /** "Spool empty": mark the spool archived in the tracker, then wipe the tag so it can be reused. */
@@ -3336,6 +3435,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                     sdl.smhost.setTextColor(ContextCompat.getColor(context, R.color.text_main));
                     sdl.smport.setTextColor(ContextCompat.getColor(context, R.color.text_main));
                     main.smbutton.setVisibility(View.VISIBLE);
+                    main.btnpick.setVisibility(View.VISIBLE);
                     if (matcher == null) {
                         executorService.execute(() -> matcher = new ColorMatcher(context));
                     }
@@ -3343,6 +3443,7 @@ public class MainActivity extends AppCompatActivity implements NfcAdapter.Reader
                     sdl.smhost.setTextColor(Color.GRAY);
                     sdl.smport.setTextColor(Color.GRAY);
                     main.smbutton.setVisibility(View.INVISIBLE);
+                    main.btnpick.setVisibility(View.GONE);
                 }
                 SaveSetting(context, "enablesm", isChecked);
             });
