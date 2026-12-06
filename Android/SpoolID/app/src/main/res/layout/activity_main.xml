@@ -418,6 +418,18 @@
                 />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnpick"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone"
+                android:text="@string/pick_existing_spool"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toBottomOf="@+id/smbutton" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnretire"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
@@ -427,7 +439,7 @@
                 android:text="@string/spool_empty_button"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toBottomOf="@+id/smbutton" />
+                app:layout_constraintTop_toBottomOf="@+id/btnpick" />
 
             <TextView
                 android:id="@+id/txtmsg"
