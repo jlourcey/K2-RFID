@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Name for James's own build (package dngsoftware.spoolid.fork), so it is
+     easy to tell apart from the Play Store "Cfs RFID" app. -->
+<resources>
+    <string name="app_name">Cfs RFID+</string>
+</resources>
